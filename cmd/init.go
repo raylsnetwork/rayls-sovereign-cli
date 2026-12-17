@@ -30,6 +30,29 @@ var noPull bool
 // system is fully self-contained.
 const defaultPublicChain = "rayls-testnet"
 
+// resolvePublicChainPreset returns the public-chain preset an init bridges to.
+// An explicit --public-chain always wins. Without one, every topology still
+// gets a public chain, because the 3.0.1 contracts deploy cannot run without
+// it: the Sovereign deploy ABI-encodes PUBLIC_CHAIN_ID into
+// RNEndpointV1.initialize and aborts with "PUBLIC_CHAIN_ID not set" when it is
+// missing. That holds for pulled images as much as for source builds — the
+// published rayls-contracts:latest IS the 3.0.1 deploy — so `--full` on pulled
+// images, which used to resolve to no public chain, failed on every run.
+//
+//   - --full, or any --local init: the in-stack `local` chain, keeping the
+//     stack self-contained (no external connectivity, no user-funded testnet
+//     key needed).
+//   - the default (lean) stack on pulled images: rayls-testnet.
+func resolvePublicChainPreset(flag string, full, local bool) string {
+	if flag != "" {
+		return flag
+	}
+	if full || local {
+		return "local"
+	}
+	return defaultPublicChain
+}
+
 // initCmd represents the init command
 var initCmd = &cobra.Command{
 	Use:   "init",
@@ -80,46 +103,22 @@ the public chain only. --with-hub adds the minimal Private Network Hub;
 		// PNH_DEPLOYMENT_PROXY_REGISTRY, which is why the images had to ship first).
 		noHub := !fullStack && !withHub
 
-		// Resolve the public chain target.
-		//   - default (lean): always bridges; --public-chain overrides.
-		//   - --full --local: defaults to the in-stack local public chain — the
-		//     3.0.1 source deploy cannot run PC-less (the PN deploy ABI-encodes
-		//     PUBLIC_CHAIN_ID into RNEndpointV1.initialize and aborts with
-		//     "PUBLIC_CHAIN_ID not set" without one), and upstream's local dev
-		//     stack always carries the in-stack public chain (7331).
-		//   - --full with pulled images: public chain stays optional (the
-		//     3.0.0-era :latest deploy supports the local commit-chain demo).
-		// Which chain the lean default resolves to depends on --local:
-		// source-built stacks default to the fully local Axyl public chain (an
-		// isolated system: no external connectivity, no user-funded testnet
-		// key needed); pulled-image stacks keep bridging to rayls-testnet.
-		presetName := publicChainPreset
-		if presetName == "" {
-			switch {
-			case lean:
-				if localImages {
-					presetName = "local"
-				} else {
-					presetName = defaultPublicChain
-				}
-			case fullStack && localImages:
-				presetName = "local"
-				yellow.Println("Note: --full with --local includes the in-stack local public chain (the 3.0.1 source deploy requires one; use --public-chain to bridge elsewhere).")
-			}
+		// Resolve the public chain target. Every init carries one — see
+		// resolvePublicChainPreset for the defaults and why none is PC-less.
+		presetName := resolvePublicChainPreset(publicChainPreset, fullStack, localImages)
+		if publicChainPreset == "" && fullStack {
+			yellow.Println("Note: --full includes the in-stack local public chain (the 3.0.1 contracts deploy requires one; use --public-chain to bridge elsewhere).")
 		}
-		var publicChain *docker.PublicChain
-		if presetName != "" {
-			preset, ok := docker.PublicChainPresets[presetName]
-			if !ok {
-				red.Printf("Error: unknown --public-chain preset %q. Available: ", presetName)
-				for name := range docker.PublicChainPresets {
-					red.Printf("%s ", name)
-				}
-				red.Println()
-				os.Exit(1)
+		preset, ok := docker.PublicChainPresets[presetName]
+		if !ok {
+			red.Printf("Error: unknown --public-chain preset %q. Available: ", presetName)
+			for name := range docker.PublicChainPresets {
+				red.Printf("%s ", name)
 			}
-			publicChain = &preset
+			red.Println()
+			os.Exit(1)
 		}
+		publicChain := &preset
 
 		// --members scales the participant count. --full requires 2-6; the
 		// hub-less default accepts 1-6 (nodes intercommunicate via the public
@@ -175,7 +174,7 @@ func init() {
 	initCmd.Flags().BoolVar(&fullStack, "full", false, "Bring up the full multi-participant demo stack (Private Network Hub, governance, multiple privacy nodes). Combine with --members and/or --public-chain.")
 	initCmd.Flags().BoolVar(&withHub, "with-hub", false, "Include the Private Network Hub (PNH) in the default (lean) stack: PNH plus the private relayer and proofs-api (PN<->PNH messaging, Enygma). Hub-less is the default topology for both pulled-image and --local stacks; --full always includes the full hub (plus governance).")
 	initCmd.Flags().IntVar(&membersCount, "members", 2, "Number of privacy node participants: 2-6 with --full, 1-6 for the hub-less default (default 1 there). Ignored on hub-carrying lean stacks.")
-	initCmd.Flags().StringVar(&publicChainPreset, "public-chain", "", "Public chain preset to bridge to: 'local' (an Axyl public chain inside the stack) or 'rayls-testnet'. Defaults: lean stacks get 'local' with --local and 'rayls-testnet' otherwise; --full --local gets 'local' (the 3.0.1 source deploy requires a public chain). Only --full with pulled images runs without one.")
+	initCmd.Flags().StringVar(&publicChainPreset, "public-chain", "", "Public chain preset to bridge to: 'local' (an Axyl public chain inside the stack) or 'rayls-testnet'. Defaults: 'local' with --full or --local (a self-contained stack), 'rayls-testnet' for the default stack on published images. Every stack bridges to a public chain: the 3.0.1 contracts deploy requires one.")
 	initCmd.Flags().BoolVar(&privacyNodeOnly, "privacy-node-only", false, "Run just a single Axyl privacy node, with no bridge or surrounding services. Ignores other flags.")
 	initCmd.Flags().BoolVar(&monitoringEnabled, "monitoring", false, "Enable monitoring stack (Grafana, Loki, Tempo, Prometheus)")
 	initCmd.Flags().StringVar(&blockscoutNodes, "blockscout", "", "Comma-separated list of nodes to enable Blockscout for (e.g. 'a,b,c'). Defaults to every participant; use this to narrow the set, or --no-blockscout to disable.")

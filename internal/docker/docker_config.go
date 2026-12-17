@@ -926,6 +926,11 @@ func getContractsService(participants []string, local bool, pc *PublicChain, lea
 			"PUBLIC_RELAYER_FUND_AMOUNT_ETH=0.5",
 		)
 	} else {
+		// No `rayls init` path reaches this any more: init always resolves a
+		// preset (cmd.resolvePublicChainPreset), because the 3.0.1 deploy
+		// aborts with "PUBLIC_CHAIN_ID not set" when run without a public
+		// chain, PUBLIC_CHAIN_ENABLED=false notwithstanding. Kept for callers
+		// that build a compose config directly.
 		env = append(env, "PUBLIC_CHAIN_ENABLED=${PUBLIC_CHAIN_ENABLED:-false}")
 	}
 
