@@ -125,6 +125,17 @@ const FundingURL = "https://www.rayls.com/community"
 // with the key guard in internal/stacks, which matches this exact line.
 const PublicChainKeyComposeEnv = "PUBLIC_CHAIN_PRIVATE_KEY=${DEMO_PUBLIC_CHAIN_PRIVATE_KEY:-${PUBLIC_CHAIN_PRIVATE_KEY:-}}"
 
+// governanceDBPassword is the password of the `governance` Postgres user (the
+// stack's POSTGRES_USER). It is not chosen here: the governance services read
+// their DSN from the .env the contracts image bakes
+// (docker/dev/parfin-env-templates/pnh-governance-api/.env in
+// rayls-sovereign-contracts), and nothing in the deploy rewrites it. So this
+// MUST equal the password in that template's DATABASE_CONNECTIONSTRING, or
+// governance-api/-listener/-flagger crash-loop on "password authentication
+// failed for user governance". A dev-only credential, like every other one in
+// this demo stack.
+const governanceDBPassword = "dev-only-not-a-secret"
+
 // PublicChainPresets maps CLI-facing preset names to their chain config.
 var PublicChainPresets = map[string]PublicChain{
 	"rayls-testnet": {
@@ -1096,7 +1107,7 @@ func GetDemoComposeConfig(participants []string, monitoring bool, blockscout []s
 				},
 				Environment: map[string]string{
 					"POSTGRES_USER":     "governance",
-					"POSTGRES_PASSWORD": "gov-super-pass841",
+					"POSTGRES_PASSWORD": governanceDBPassword,
 					"POSTGRES_DB":       "governance",
 					"PGPORT":            "5432",
 					// DB_NAMES is consumed by the init script bind-mounted below;
